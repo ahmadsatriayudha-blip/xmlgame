@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>TIC TAC TOE — Neural Adversarial System</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&display=swap" rel="stylesheet"/>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    min-height: 100vh;
+    background: #030510;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-family: 'Orbitron', monospace;
+    padding: 20px; overflow-x: hidden;
+    background-image:
+      radial-gradient(ellipse 80% 60% at 20% 20%, rgba(0,50,80,0.35) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 50% at 80% 80%, rgba(80,0,40,0.30) 0%, transparent 60%);
+  }
+
+  /* ── Scanline ── */
+  #scanline {
+    position: fixed; left: 0; right: 0; top: 0; height: 200px;
+    background: linear-gradient(transparent 0%, rgba(0,255,229,0.015) 50%, transparent 100%);
+    animation: scanMove 6s linear infinite;
+    pointer-events: none; z-index: 200;
+  }
+  #crt {
+    position: fixed; inset: 0; pointer-events: none; z-index: 199;
+    background-image: repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,0.04) 3px,rgba(0,0,0,0.04) 4px);
+  }
+
+  /* ── Orbs ── */
+  .orb {
+    position: fixed; border-radius: 50%; filter: blur(70px);
+    transform: translate(-50%,-50%); pointer-events: none; z-index: 0;
+  }
+
+  /* ── Wrapper ── */
+  #app {
+    position: relative; z-index: 10;
+    display: flex; flex-direction: column;
+    align-items: center; gap: 22px;
+    width: 100%; max-width: 420px;
+  }
+
+  /* ── Title ── */
+  .title-wrap { text-align: center; position: relative; }
+  .title-main {
+    font-size: clamp(16px,5vw,28px); font-weight: 900; letter-spacing: .35em;
+    color: #00ffe5; text-shadow: 0 0 20px #00ffe5, 0 0 40px rgba(0,255,229,.4);
+    animation: glitch 5s infinite; position: relative; display: inline-block;
+  }
+  .title-ghost {
+    position: absolute; inset: 0;
+    font-size: clamp(16px,5vw,28px); font-weight: 900; letter-spacing: .35em;
+    color: #ff1f5a; text-shadow: 0 0 15px #ff1f5a;
+    animation: glitch2 5s infinite; pointer-events: none; user-select: none;
+  }
+  .title-sub {
+    color: rgba(0,255,229,.22); font-size: 8px; letter-spacing: .55em; margin-top: 5px;
+  }
+
+  /* ── Score ── */
+  #score-panel {
+    display: flex; width: 100%;
+    background: rgba(0,0,0,.55); backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,.07); border-radius: 8px; overflow: hidden;
+    box-shadow: 0 4px 40px rgba(0,0,0,.5);
+  }
+  .score-col {
+    flex: 1; text-align: center; padding: 14px 8px;
+  }
+  .score-col:not(:first-child) { border-left: 1px solid rgba(255,255,255,.06); }
+  .score-col.x-col { background: rgba(0,255,229,.025); }
+  .score-col.o-col { background: rgba(255,31,90,.025); }
+  .score-label { color: rgba(255,255,255,.22); font-size: 7px; letter-spacing: .35em; margin-bottom: 6px; }
+  .score-val   { font-size: clamp(22px,5vw,32px); font-weight: 700; }
+  .score-val.x-val { color:#00ffe5; text-shadow:0 0 15px #00ffe5; }
+  .score-val.d-val { color:rgba(255,255,255,.3); }
+  .score-val.o-val { color:#ff1f5a; text-shadow:0 0 15px #ff1f5a; }
+
+  /* ── Status ── */
+  #status-bar {
+    height: 18px; display: flex; align-items: center; gap: 8px;
+    font-size: 9px; letter-spacing: .25em; color: rgba(255,255,255,.35);
+  }
+  .think-dot {
+    width:4px; height:4px; border-radius:50%; background:#ff1f5a; display:inline-block;
+    animation: thinkDot .7s ease-in-out infinite;
+  }
+  .think-dot:nth-child(2){animation-delay:.18s}
+  .think-dot:nth-child(3){animation-delay:.36s}
+
+  /* ── Board ── */
+  #board-float { animation: boardFloat 5s ease-in-out infinite; }
+  #board-wrap  { position: relative; width: 330px; height: 330px; }
+  #board-grid  { position: absolute; top:0; left:0; z-index:1; pointer-events:none; overflow:visible; }
+
+  #cells {
+    display: grid; grid-template-columns: repeat(3,110px);
+    position: absolute; top:0; left:0; z-index:2;
+  }
+  .cell {
+    width:110px; height:110px; padding:12px;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; position:relative; transition:background .12s;
+  }
+  .cell:hover { background: rgba(0,255,229,.04); }
+  .cell.taken { cursor:default; }
+  .cell svg { width:100%; height:100%; overflow:visible; }
+
+  /* Ghost */
+  .ghost { position:absolute; inset:12px; opacity:.18; pointer-events:none; }
+  .ghost svg { width:100%;height:100%;overflow:visible; }
+
+  /* Particles */
+  #particle-layer {
+    position:absolute; top:0; left:0; z-index:5; pointer-events:none;
+  }
+  .particle {
+    position:absolute; border-radius:50%;
+    animation: particleFly var(--dur) ease-out forwards;
+  }
+
+  /* Corner brackets */
+  .corner { position:absolute; width:14px; height:14px; pointer-events:none; z-index:6; }
+  .corner svg { overflow:visible; }
+
+  /* Board shadow */
+  #board-glow {
+    position:absolute; inset:0; border-radius:4px; pointer-events:none; z-index:0;
+    box-shadow:0 0 30px rgba(0,255,229,.04),inset 0 0 20px rgba(0,255,229,.02),0 10px 60px rgba(0,0,0,.7);
+  }
+
+  /* ── Result ── */
+  #result-area {
+    text-align:center;
+    animation: resultIn .45s cubic-bezier(.34,1.56,.64,1) forwards;
+    display:none;
+  }
+  #result-area.show { display:block; }
+  #result-text {
+    font-size: clamp(11px,3vw,16px); font-weight:700; letter-spacing:.25em;
+    margin-bottom:16px;
+  }
+  #play-again {
+    padding:10px 36px; background:rgba(0,255,229,.06);
+    border:1px solid rgba(0,255,229,.35); border-radius:4px;
+    color:#00ffe5; font-size:10px; letter-spacing:.35em;
+    font-family:'Orbitron',monospace; cursor:pointer;
+    text-shadow:0 0 10px #00ffe5; box-shadow:0 0 12px rgba(0,255,229,.08);
+    transition: background .2s, box-shadow .2s;
+  }
+  #play-again:hover { background:rgba(0,255,229,.12); box-shadow:0 0 24px rgba(0,255,229,.25); }
+
+  /* ── Controls ── */
+  #controls { display:flex; align-items:center; gap:20px; }
+  #reset-btn {
+    padding:7px 22px; background:transparent;
+    border:1px solid rgba(255,255,255,.1); border-radius:4px;
+    color:rgba(255,255,255,.2); font-size:8px; letter-spacing:.35em;
+    font-family:'Orbitron',monospace; cursor:pointer;
+    transition:color .2s, border-color .2s, box-shadow .2s;
+  }
+  #reset-btn:hover { color:rgba(0,255,229,.8); border-color:rgba(0,255,229,.5); box-shadow:0 0 20px rgba(0,255,229,.15); }
+
+  /* ── Footer ── */
+  #footer {
+    display:flex; gap:16px; color:rgba(255,255,255,.12);
+    font-size:7px; letter-spacing:.2em; margin-top:-8px;
+  }
+  .fx { color:rgba(0,255,229,.35); }
+  .fo { color:rgba(255,31,90,.35); }
+
+  /* ─────────── Keyframes ─────────── */
+  @keyframes scanMove { from{transform:translateY(-100%)} to{transform:translateY(100vh)} }
+
+  @keyframes glitch {
+    0%,85%,100% { clip-path:none; transform:translate(0); }
+    86% { clip-path:inset(30% 0 50% 0); transform:translate(-4px,0); filter:hue-rotate(80deg); }
+    88% { clip-path:inset(60% 0 20% 0); transform:translate( 4px,0); filter:hue-rotate(-80deg); }
+    90% { clip-path:none; transform:translate(0); filter:none; }
+  }
+  @keyframes glitch2 {
+    0%,80%,100%  { opacity:0; }
+    81%,89%      { opacity:.7; transform:translate(3px,-2px); filter:hue-rotate(160deg); }
+    85%          { opacity:.5; transform:translate(-3px,2px); }
+  }
+  @keyframes pFloat {
+    0%,100%{transform:translateY(0) rotate(0deg);opacity:.6}
+    50%    {transform:translateY(-12px) rotate(180deg);opacity:.3}
+  }
+  @keyframes boardFloat {
+    0%,100%{transform:translateY(0px) rotateX(0deg)}
+    50%    {transform:translateY(-5px) rotateX(1deg)}
+  }
+  @keyframes resultIn {
+    from{transform:scale(.6) translateY(10px);opacity:0}
+    to  {transform:scale(1) translateY(0);opacity:1}
+  }
+  @keyframes particleFly {
+    0%  {transform:translate(0,0) scale(1);opacity:1}
+    100%{transform:var(--pt);opacity:0;scale:0}
+  }
+  @keyframes winPulse { 0%,100%{opacity:1}50%{opacity:.55} }
+  @keyframes drawWin  { from{stroke-dashoffset:600}to{stroke-dashoffset:0} }
+  @keyframes drawX1   { from{stroke-dashoffset:96} to{stroke-dashoffset:0} }
+  @keyframes drawX2   { from{stroke-dashoffset:96} to{stroke-dashoffset:0} }
+  @keyframes drawO    { from{stroke-dashoffset:214}to{stroke-dashoffset:0} }
+  @keyframes gridPulse{ 0%,100%{opacity:.18}50%{opacity:.35} }
+  @keyframes thinkDot { 0%,100%{opacity:.2;transform:scale(1)}50%{opacity:1;transform:scale(1.4)} }
+  @keyframes scoreUp  { 0%{transform:scale(1)}40%{transform:scale(1.35)}100%{transform:scale(1)} }
+</style>
+</head>
+<body>
+
+<!-- Scanline + CRT -->
+<div id="scanline"></div>
+<div id="crt"></div>
+
+<!-- Orbs -->
+<div class="orb" style="left:8%;top:15%;width:380px;height:380px;background:rgba(0,120,180,.09);animation:pFloat 14s ease-in-out infinite"></div>
+<div class="orb" style="left:82%;top:70%;width:440px;height:440px;background:rgba(180,0,80,.09);animation:pFloat 17s 2s ease-in-out infinite"></div>
+<div class="orb" style="left:55%;top:10%;width:260px;height:260px;background:rgba(0,80,120,.06);animation:pFloat 11s 5s ease-in-out infinite"></div>
+<div class="orb" style="left:20%;top:80%;width:300px;height:300px;background:rgba(120,0,60,.06);animation:pFloat 13s 8s ease-in-out infinite"></div>
+
+<!-- SVG filters -->
+<svg width="0" height="0" style="position:absolute;overflow:hidden">
+  <defs>
+    <filter id="xglow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="oglow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="winglow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+</svg>
+
+<!-- App -->
+<div id="app">
+
+  <!-- Title -->
+  <div class="title-wrap">
+    <div style="position:relative;display:inline-block">
+      <div class="title-main">TIC &nbsp;TAC &nbsp;TOE</div>
+      <div class="title-ghost">TIC &nbsp;TAC &nbsp;TOE</div>
+    </div>
+    <div class="title-sub">NEURAL ADVERSARIAL SYSTEM · v3.1</div>
+  </div>
+
+  <!-- Score -->
+  <div id="score-panel">
+    <div class="score-col x-col">
+      <div class="score-label">PLAYER</div>
+      <div class="score-val x-val" id="score-x">0</div>
+    </div>
+    <div class="score-col">
+      <div class="score-label">DRAW</div>
+      <div class="score-val d-val" id="score-d">0</div>
+    </div>
+    <div class="score-col o-col">
+      <div class="score-label">AI</div>
+      <div class="score-val o-val" id="score-o">0</div>
+    </div>
+  </div>
+
+  <!-- Status -->
+  <div id="status-bar">
+    <span id="status-text">▶  YOUR MOVE — PLACE  X</span>
+  </div>
+
+  <!-- Board -->
+  <div id="board-float">
+    <div id="board-wrap">
+
+      <!-- Grid SVG -->
+      <svg id="board-grid" width="330" height="330">
+        <rect width="330" height="330" fill="rgba(0,255,229,.012)" rx="4"/>
+        <line x1="110" y1="8"   x2="110" y2="322" stroke="#00ffe5" stroke-width="1.2" opacity=".22" style="animation:gridPulse 3s ease-in-out infinite"/>
+        <line x1="220" y1="8"   x2="220" y2="322" stroke="#00ffe5" stroke-width="1.2" opacity=".22" style="animation:gridPulse 3s ease-in-out infinite"/>
+        <line x1="8"   y1="110" x2="322" y2="110" stroke="#00ffe5" stroke-width="1.2" opacity=".22" style="animation:gridPulse 3s .5s ease-in-out infinite"/>
+        <line x1="8"   y1="220" x2="322" y2="220" stroke="#00ffe5" stroke-width="1.2" opacity=".22" style="animation:gridPulse 3s .5s ease-in-out infinite"/>
+        <line id="win-line" x1="0" y1="0" x2="0" y2="0" stroke="#00ffe5" stroke-width="7" stroke-linecap="round"
+          filter="url(#winglow)" stroke-dasharray="600" stroke-dashoffset="600" opacity="0"/>
+      </svg>
+
+      <!-- Cells -->
+      <div id="cells"></div>
+
+      <!-- Particles -->
+      <div id="particle-layer"></div>
+
+      <!-- Corner brackets -->
+      <div class="corner" style="left:0;top:0">
+        <svg width="14" height="14"><path d="M2,12 L2,2 L12,2" fill="none" stroke="rgba(0,255,229,.5)" stroke-width="1.5" stroke-linecap="square"/></svg>
+      </div>
+      <div class="corner" style="right:0;top:0">
+        <svg width="14" height="14"><path d="M2,2 L12,2 L12,12" fill="none" stroke="rgba(0,255,229,.5)" stroke-width="1.5" stroke-linecap="square"/></svg>
+      </div>
+      <div class="corner" style="left:0;bottom:0">
+        <svg width="14" height="14"><path d="M2,2 L2,12 L12,12" fill="none" stroke="rgba(0,255,229,.5)" stroke-width="1.5" stroke-linecap="square"/></svg>
+      </div>
+      <div class="corner" style="right:0;bottom:0">
+        <svg width="14" height="14"><path d="M12,2 L12,12 L2,12" fill="none" stroke="rgba(0,255,229,.5)" stroke-width="1.5" stroke-linecap="square"/></svg>
+      </div>
+
+      <div id="board-glow"></div>
+    </div>
+  </div>
+
+  <!-- Result -->
+  <div id="result-area">
+    <div id="result-text"></div>
+    <button id="play-again">↺ PLAY AGAIN</button>
+  </div>
+
+  <!-- Controls -->
+  <div id="controls">
+    <button id="reset-btn">↺ RESET</button>
+  </div>
+
+  <!-- Footer -->
+  <div id="footer">
+    <span>YOU = <span class="fx">X</span></span>
+    <span>·</span>
+    <span>AI = <span class="fo">O</span></span>
+    <span>·</span>
+    <span>MINIMAX ALPHA-BETA</span>
+    <span>·</span>
+    <span id="game-num">GAME #1</span>
+  </div>
+
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════
+//  GAME LOGIC
+// ══════════════════════════════════════════════════════════════
+const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+
+function checkGame(b) {
+  for (const [a,c,d] of LINES)
+    if (b[a] && b[a]===b[c] && b[a]===b[d]) return {winner:b[a], line:[a,c,d]};
+  if (b.every(Boolean)) return {winner:'draw', line:null};
+  return null;
+}
+
+function minimax(b, depth, isMax, alpha, beta) {
+  const r = checkGame(b);
+  if (r?.winner==='O') return 10-depth;
+  if (r?.winner==='X') return depth-10;
+  if (r?.winner==='draw') return 0;
+  let best = isMax ? -Infinity : Infinity;
+  for (let i=0; i<9; i++) {
+    if (!b[i]) {
+      const nb=[...b]; nb[i]=isMax?'O':'X';
+      const v=minimax(nb,depth+1,!isMax,alpha,beta);
+      if (isMax){best=Math.max(best,v);alpha=Math.max(alpha,v);}
+      else      {best=Math.min(best,v);beta =Math.min(beta ,v);}
+      if (beta<=alpha) break;
+    }
+  }
+  return best;
+}
+
+function getAIMove(b) {
+  let best=-Infinity, move=-1;
+  for (let i=0;i<9;i++){
+    if (!b[i]){
+      const nb=[...b]; nb[i]='O';
+      const v=minimax(nb,0,false,-Infinity,Infinity);
+      if (v>best){best=v;move=i;}
+    }
+  }
+  return move;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════════════════════
+let board       = Array(9).fill(null);
+let turn        = 'X';
+let result      = null;
+let aiThinking  = false;
+let score       = {X:0, O:0, draw:0};
+let gameCount   = 1;
+let aiTimer     = null;
+let pidNext     = 0;
+
+// ══════════════════════════════════════════════════════════════
+//  DOM helpers
+// ══════════════════════════════════════════════════════════════
+const $cells       = document.getElementById('cells');
+const $winLine     = document.getElementById('win-line');
+const $statusText  = document.getElementById('status-text');
+const $statusBar   = document.getElementById('status-bar');
+const $resultArea  = document.getElementById('result-area');
+const $resultText  = document.getElementById('result-text');
+const $pLayer      = document.getElementById('particle-layer');
+const $scoreX      = document.getElementById('score-x');
+const $scoreD      = document.getElementById('score-d');
+const $scoreO      = document.getElementById('score-o');
+const $gameNum     = document.getElementById('game-num');
+
+function makePieceSVG(sym) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 100 100');
+  svg.setAttribute('width','100%'); svg.setAttribute('height','100%');
+  svg.setAttribute('overflow','visible');
+  if (sym==='X') {
+    const l1=document.createElementNS('http://www.w3.org/2000/svg','line');
+    l1.setAttribute('x1','16');l1.setAttribute('y1','16');l1.setAttribute('x2','84');l1.setAttribute('y2','84');
+    l1.setAttribute('stroke','#00ffe5');l1.setAttribute('stroke-width','10');l1.setAttribute('stroke-linecap','round');
+    l1.setAttribute('filter','url(#xglow)');
+    l1.style.cssText='stroke-dasharray:96;animation:drawX1 0.22s ease-out forwards';
+    const l2=document.createElementNS('http://www.w3.org/2000/svg','line');
+    l2.setAttribute('x1','84');l2.setAttribute('y1','16');l2.setAttribute('x2','16');l2.setAttribute('y2','84');
+    l2.setAttribute('stroke','#00ffe5');l2.setAttribute('stroke-width','10');l2.setAttribute('stroke-linecap','round');
+    l2.setAttribute('filter','url(#xglow)');
+    l2.style.cssText='stroke-dasharray:96;animation:drawX2 0.22s ease-out 0.1s forwards';
+    svg.appendChild(l1); svg.appendChild(l2);
+  } else {
+    const c=document.createElementNS('http://www.w3.org/2000/svg','circle');
+    c.setAttribute('cx','50');c.setAttribute('cy','50');c.setAttribute('r','34');
+    c.setAttribute('fill','none');c.setAttribute('stroke','#ff1f5a');
+    c.setAttribute('stroke-width','10');c.setAttribute('stroke-linecap','round');
+    c.setAttribute('filter','url(#oglow)');
+    c.style.cssText='stroke-dasharray:214;animation:drawO 0.38s ease-out forwards;transform-origin:50px 50px;transform:rotate(-90deg)';
+    svg.appendChild(c);
+  }
+  return svg;
+}
+
+function buildCells() {
+  $cells.innerHTML='';
+  board.forEach((cell,i)=>{
+    const div=document.createElement('div');
+    div.className='cell'+(cell?' taken':'');
+    div.dataset.idx=i;
+
+    if (!cell && !result && turn==='X' && !aiThinking) {
+      const ghost=document.createElement('div');
+      ghost.className='ghost';
+      ghost.appendChild(makePieceSVG('X'));
+      div.appendChild(ghost);
+      div.addEventListener('click',()=>handleClick(i));
+    }
+    if (cell) {
+      const wrap=document.createElement('div');
+      wrap.style.cssText='width:100%;height:100%';
+      wrap.appendChild(makePieceSVG(cell));
+      div.appendChild(wrap);
+    }
+    $cells.appendChild(div);
+  });
+}
+
+// ── Particles ────────────────────────────────────────────────
+function burst(idx, sym) {
+  const cx=(idx%3)*110+55, cy=Math.floor(idx/3)*110+55;
+  const color=sym==='X'?'#00ffe5':'#ff1f5a';
+  const ps=[];
+  for(let i=0;i<12;i++){
+    const id=++pidNext;
+    const angle=(i/12)*360+(Math.random()-.5)*15;
+    const dist=45+Math.random()*40;
+    const r=1.5+Math.random()*2.5;
+    const dur=(0.35+Math.random()*0.3).toFixed(2);
+    const rad=angle*Math.PI/180;
+    const tx=`translate(${(dist*Math.cos(rad)).toFixed(1)}px,${(dist*Math.sin(rad)).toFixed(1)}px) scale(0)`;
+    const p=document.createElement('div');
+    p.className='particle';
+    p.style.cssText=`left:${cx-r}px;top:${cy-r}px;width:${r*2}px;height:${r*2}px;background:${color};box-shadow:0 0 ${r*3}px ${color};--pt:${tx};--dur:${dur}s`;
+    $pLayer.appendChild(p);
+    ps.push({el:p,id});
+  }
+  setTimeout(()=>ps.forEach(p=>p.el.remove()), 800);
+}
+
+// ── Win line draw ────────────────────────────────────────────
+function drawWinLine(line, color) {
+  const [a,,c]=line;
+  const x1=(a%3)*110+55, y1=Math.floor(a/3)*110+55;
+  const x2=(c%3)*110+55, y2=Math.floor(c/3)*110+55;
+  $winLine.setAttribute('x1',x1); $winLine.setAttribute('y1',y1);
+  $winLine.setAttribute('x2',x2); $winLine.setAttribute('y2',y2);
+  $winLine.setAttribute('stroke',color);
+  $winLine.setAttribute('opacity','1');
+  $winLine.style.cssText='stroke-dasharray:600;animation:drawWin .35s ease-out forwards, winPulse 1.8s .35s ease-in-out infinite';
+}
+
+// ── Status ────────────────────────────────────────────────────
+function setStatus(msg, color, thinking) {
+  $statusBar.innerHTML='';
+  const span=document.createElement('span');
+  span.id='status-text'; span.textContent=msg; span.style.color=color;
+  $statusBar.appendChild(span);
+  if(thinking){
+    for(let i=0;i<3;i++){
+      const d=document.createElement('span'); d.className='think-dot';
+      $statusBar.appendChild(d);
+    }
+  }
+}
+
+// ── Score update ─────────────────────────────────────────────
+function updateScore() {
+  $scoreX.textContent=score.X||0;
+  $scoreD.textContent=score.draw||0;
+  $scoreO.textContent=score.O||0;
+  // brief scale animation
+  [$scoreX,$scoreD,$scoreO].forEach(el=>{
+    el.style.animation='none'; void el.offsetWidth;
+    el.style.animation='scoreUp .4s ease-out';
+  });
+}
+
+// ── Show result ───────────────────────────────────────────────
+function showResult(r) {
+  $resultArea.classList.add('show');
+  if(r.winner==='X'){
+    $resultText.textContent='⚡ UNBELIEVABLE — YOU WIN';
+    $resultText.style.cssText='color:#00ffe5;text-shadow:0 0 25px #00ffe5';
+  } else if(r.winner==='O'){
+    $resultText.textContent='☠ AI WINS — CALCULATED';
+    $resultText.style.cssText='color:#ff1f5a;text-shadow:0 0 25px #ff1f5a';
+  } else {
+    $resultText.textContent='DRAW — PERFECT PLAY';
+    $resultText.style.cssText='color:rgba(255,255,255,.35)';
+  }
+  document.getElementById('controls').style.display='none';
+}
+
+// ══════════════════════════════════════════════════════════════
+//  PLACE MOVE
+// ══════════════════════════════════════════════════════════════
+function place(idx, player) {
+  if (board[idx] || result) return false;
+  board[idx]=player;
+  burst(idx,player);
+  const r=checkGame(board);
+  if (r) {
+    result=r;
+    score[r.winner]=(score[r.winner]||0)+1;
+    updateScore();
+    buildCells();
+    if(r.line) setTimeout(()=>drawWinLine(r.line, r.winner==='X'?'#00ffe5':'#ff1f5a'),50);
+    setTimeout(()=>showResult(r),200);
+    setStatus('','transparent');
+    return false; // game over
+  }
+  turn=player==='X'?'O':'X';
+  buildCells();
+  return true; // continue
+}
+
+// ══════════════════════════════════════════════════════════════
+//  PLAYER CLICK
+// ══════════════════════════════════════════════════════════════
+function handleClick(idx) {
+  if (turn!=='X'||result||aiThinking||board[idx]) return;
+  const cont=place(idx,'X');
+  if(!cont) return;
+  // AI turn
+  aiThinking=true;
+  setStatus('AI PROCESSING...','#ff1f5a',true);
+  buildCells();
+  aiTimer=setTimeout(()=>{
+    const m=getAIMove(board);
+    if(m!==-1){
+      const cont2=place(m,'O');
+      if(cont2) setStatus('▶  YOUR MOVE — PLACE  X','rgba(255,255,255,.35)');
+    } else {
+      result={winner:'draw',line:null};
+      score.draw=(score.draw||0)+1;
+      updateScore(); showResult(result);
+    }
+    aiThinking=false;
+    buildCells();
+  },420);
+}
+
+// ══════════════════════════════════════════════════════════════
+//  RESET
+// ══════════════════════════════════════════════════════════════
+function reset() {
+  clearTimeout(aiTimer);
+  board=Array(9).fill(null);
+  turn='X'; result=null; aiThinking=false;
+  $winLine.setAttribute('opacity','0');
+  $winLine.style.animation='none';
+  $pLayer.innerHTML='';
+  $resultArea.classList.remove('show');
+  document.getElementById('controls').style.display='flex';
+  gameCount++;
+  $gameNum.textContent='GAME #'+gameCount;
+  setStatus('▶  YOUR MOVE — PLACE  X','rgba(255,255,255,.35)');
+  buildCells();
+}
+
+// ── Wire up buttons ───────────────────────────────────────────
+document.getElementById('reset-btn').addEventListener('click',reset);
+document.getElementById('play-again').addEventListener('click',reset);
+
+// ── Init ─────────────────────────────────────────────────────
+buildCells();
+setStatus('▶  YOUR MOVE — PLACE  X','rgba(255,255,255,.35)');
+</script>
+</body>
+</html>
